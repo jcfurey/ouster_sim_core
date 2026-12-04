@@ -14,11 +14,11 @@
 #include <string>
 #include <vector>
 
-namespace ouster::sdk::core::impl {
+namespace ouster_sim_core {
+
+namespace detail {
 class PacketWriter;
 }
-
-namespace ouster_sim_core {
 
 class OusterPacketEncoder;
 class OusterImuPacketPipeline;
@@ -131,7 +131,7 @@ public:
 private:
     struct Impl;
     explicit OusterMetadata(std::shared_ptr<Impl> impl);
-    const ouster::sdk::core::impl::PacketWriter & packetWriter() const noexcept;
+    const detail::PacketWriter & packetWriter() const noexcept;
 
     std::shared_ptr<Impl> impl_;
     friend class OusterPacketEncoder;

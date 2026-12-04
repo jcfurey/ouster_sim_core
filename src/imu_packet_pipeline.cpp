@@ -3,7 +3,7 @@
 
 #include "ouster_sim_core/imu_packet_pipeline.hpp"
 
-#include <ouster/impl/packet_writer.h>
+#include "ouster_sim_core/detail/sdk_compat.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -245,7 +245,7 @@ struct OusterImuPacketPipeline::Impl {
     }
 
     OusterMetadata metadata;
-    const ouster::sdk::core::impl::PacketWriter & writer;
+    const ouster_sim_core::detail::PacketWriter & writer;
     OusterImuPacketContract contract_value;
     std::uint64_t sensor_stream_id = 0;
     std::uint64_t epoch_value = 0;

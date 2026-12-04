@@ -3,8 +3,7 @@
 
 #include "ouster_sim_core/packet_encoder.hpp"
 
-#include <ouster/impl/packet_writer.h>
-#include <ouster/types.h>
+#include "ouster_sim_core/detail/sdk_compat.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -77,7 +76,7 @@ void writeLittleEndian(std::uint8_t * output, std::uint64_t value,
 
 template <typename T>
 bool fieldNeedsSaturation(
-    const ouster::sdk::core::impl::PacketWriter & writer,
+    const ouster_sim_core::detail::PacketWriter & writer,
     const std::string & field)
 {
     if (writer.field_type(field) == ouster::sdk::core::ChanFieldType::VOID) {
@@ -94,7 +93,7 @@ bool fieldNeedsSaturation(
 /// alias to an unrelated dim value; a physical channel saturates instead.
 template <typename T>
 const T * saturatedBlock(
-    const ouster::sdk::core::impl::PacketWriter & writer,
+    const ouster_sim_core::detail::PacketWriter & writer,
     const std::string & field,
     std::span<const T> source,
     std::vector<T> & scratch)

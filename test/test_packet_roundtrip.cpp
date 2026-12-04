@@ -6,9 +6,7 @@
 #include "ouster_sim_core/packet_encoder.hpp"
 #include "ouster_sim_core/revolution_assembler.hpp"
 
-#include <ouster/lidar_scan.h>
-#include <ouster/packet.h>
-#include <ouster/types.h>
+#include "ouster_sim_core/detail/sdk_compat.hpp"
 
 #include <gtest/gtest.h>
 
@@ -149,8 +147,8 @@ TEST(OusterPacketEncoder, FullRevolutionRoundTripsThroughOusterSdk)
 
     ouster::sdk::core::SensorInfo sensor_info(metadata.publishedJson());
     ouster::sdk::core::PacketFormat packet_format(sensor_info);
-    ouster::sdk::core::ScanBatcher batcher(sensor_info);
-    ouster::sdk::core::LidarScan decoded(sensor_info);
+    ouster_sim_core::detail::Batcher batcher(sensor_info);
+    ouster_sim_core::detail::Scan decoded(sensor_info);
     const auto shared_format =
         std::make_shared<ouster::sdk::core::PacketFormat>(packet_format);
 
@@ -199,7 +197,7 @@ TEST(OusterPacketEncoder, FullRevolutionRoundTripsThroughOusterSdk)
         lidar_packet.buf = encoded.bytes;
         lidar_packet.host_timestamp = encoded.first_column_timestamp_ns;
         lidar_packet.format = shared_format;
-        scan_complete = batcher(lidar_packet, decoded) || scan_complete;
+        scan_complete = ouster_sim_core::detail::batchPacket(batcher, lidar_packet, decoded) || scan_complete;
     }
     ASSERT_TRUE(scan_complete);
     EXPECT_EQ(decoded.frame_id, static_cast<std::int64_t>(kRevolution));

@@ -19,11 +19,7 @@
 #include "ouster_sim_core/packet_encoder.hpp"
 #include "support/pcap_reader.hpp"
 
-#include <ouster/impl/packet_writer.h>
-#include <ouster/lidar_scan.h>
-#include <ouster/packet.h>
-#include <ouster/types.h>
-#include <ouster/xyzlut.h>
+#include "ouster_sim_core/detail/sdk_compat.hpp"
 
 #include <gtest/gtest.h>
 
@@ -330,25 +326,34 @@ TEST_P(RealCaptureConformance, SdkScanBatcherDecodesIdenticalScans)
     const auto info = std::make_shared<sdk::SensorInfo>(metadata.publishedJson());
     const auto format = std::make_shared<sdk::PacketFormat>(*info);
     const auto batch = [&](const auto & packets, auto bytes_of) {
-        sdk::ScanBatcher batcher(info);
-        sdk::LidarScan scan(*info);
+        ouster_sim_core::detail::Batcher batcher(info);
+#if __has_include(<ouster/core/types.h>)
+        batcher.set_max_cache_size(1);
+#endif
+        ouster_sim_core::detail::Scan scan(*info);
         bool complete = false;
         for (const auto & packet : packets) {
             sdk::LidarPacket lidar(static_cast<int>(bytes_of(packet).size()));
             lidar.buf = bytes_of(packet);
+            const auto * first_column = format->nth_col(0, lidar.buf.data());
+            // The capture reader compares packet payloads. Give the SDK a
+            // nonzero receive time so it can count each packet as received.
+            lidar.host_timestamp = std::max<std::uint64_t>(
+                1, format->col_timestamp(first_column));
             lidar.format = format;
-            complete = batcher(lidar, scan) || complete;
+            complete = ouster_sim_core::detail::batchPacket(batcher, lidar, scan) || complete;
         }
         // A windowed frame finishes when the next frame begins.
         if (!complete) {
             sdk::LidarPacket next(static_cast<int>(bytes_of(packets.front()).size()));
             next.buf = bytes_of(packets.front());
             next.format = format;
+            next.host_timestamp = 1;
             auto * header = next.buf.data();
-            sdk::impl::PacketWriter writer(*format);
+            ouster_sim_core::detail::PacketWriter writer(*format);
             writer.set_frame_id(header, (format->frame_id(header) + 1u) %
                                             (format->max_frame_id + 1u));
-            complete = batcher(next, scan);
+            complete = ouster_sim_core::detail::batchPacket(batcher, next, scan);
         }
         EXPECT_TRUE(complete);
         return scan;
@@ -387,7 +392,11 @@ TEST(RealCaptureConformance, FiringGeometryMatchesSdkXyzLutForRealCalibrations)
         SCOPED_TRACE(capture.name);
         const auto metadata = OusterMetadata::fromFile(sdkData(capture.metadata));
         const sdk::SensorInfo info(metadata.publishedJson());
+#if __has_include(<ouster/core/types.h>)
+        const auto lut = sdk::impl::make_xyz_lut(
+#else
         const auto lut = sdk::make_xyz_lut(
+#endif
             info.format.columns_per_frame, info.format.pixels_per_column, 0.001,
             info.beam_to_lidar_transform, sdk::mat4d::Identity(),
             info.beam_azimuth_angles, info.beam_altitude_angles);

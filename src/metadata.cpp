@@ -3,10 +3,7 @@
 
 #include "ouster_sim_core/metadata.hpp"
 
-#include <ouster/impl/packet_writer.h>
-#include <ouster/lidar_scan.h>
-#include <ouster/metadata.h>
-#include <ouster/types.h>
+#include "ouster_sim_core/detail/sdk_compat.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -110,7 +107,9 @@ struct OusterMetadata::Impl {
         source_firmware_version.minor = source_version.minor;
         source_firmware_version.patch = source_version.patch;
         source_firmware_version.version_string =
-            source_version.simple_version_string();
+            std::to_string(source_version.major) + "." +
+            std::to_string(source_version.minor) + "." +
+            std::to_string(source_version.patch);
         active_lidar_udp_profile = ouster::sdk::core::to_string(
             sensor_info->format.udp_profile_lidar);
         active_imu_udp_profile = ouster::sdk::core::to_string(
@@ -228,7 +227,7 @@ struct OusterMetadata::Impl {
     OusterFirmwareVersion source_firmware_version;
     std::shared_ptr<ouster::sdk::core::SensorInfo> sensor_info;
     ouster::sdk::core::PacketFormat packet_format;
-    ouster::sdk::core::impl::PacketWriter packet_writer;
+    ouster_sim_core::detail::PacketWriter packet_writer;
     std::vector<double> beam_altitude_deg;
     std::vector<double> beam_azimuth_deg;
     double beam_origin_m = 0.0;
@@ -500,7 +499,7 @@ OusterProductProfile OusterMetadata::resolvedProductProfile(
         productProfileRequest(std::move(hardware_revision), low_data_profile));
 }
 
-const ouster::sdk::core::impl::PacketWriter &
+const ouster_sim_core::detail::PacketWriter &
 OusterMetadata::packetWriter() const noexcept
 {
     return impl_->packet_writer;
