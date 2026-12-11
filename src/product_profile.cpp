@@ -131,7 +131,15 @@ OusterRevision revisionFromPartNumber(const std::string & product_part_number)
         return OusterRevision::Rev07;
     }
 
-    // Historical 840/860 part numbers carry the revision as their suffix.
+    // Ouster Thermal Integration Guide, tables 2 and 3. Match the full
+    // Gen1 OS1 part numbers, not just the ambiguous connector suffixes.
+    // https://data.ouster.io/downloads/hardware-user-manual/thermal-integration-guide.pdf#page=11
+    if (part_number == "840-101396-03" || part_number == "840-101855-02" ||
+        part_number == "840-101855-03") {
+        return OusterRevision::Gen1;
+    }
+
+    // Other historical 840/860 part numbers carry the revision as their suffix.
     if (endsWith(part_number, "-06.2") || endsWith(part_number, "-062")) {
         return OusterRevision::Rev062;
     }

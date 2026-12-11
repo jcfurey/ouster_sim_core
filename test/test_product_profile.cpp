@@ -159,6 +159,33 @@ TEST(OusterProductProfile, RejectsImpossibleProductRevisionPairs)
     EXPECT_FALSE(profile("OS2-128", "rev07.1", 3, 1).supported);
 }
 
+TEST(OusterProductProfile, IdentifiesGen1OS1WithUpdatedFirmware)
+{
+    OusterProductProfileRequest request;
+    request.product_line = "OS-1-64";
+    request.beam_count = 64;
+    request.firmware_major = 2;
+    request.firmware_minor = 4;
+    for (const auto * pn : {"840-101396-03", "840-101855-02", "840-101855-03"}) {
+        request.product_part_number = pn;
+        const auto inferred = resolveOusterProductProfile(request);
+        EXPECT_TRUE(inferred.supported);
+        EXPECT_TRUE(inferred.revision_inferred);
+        EXPECT_FALSE(inferred.fallback_revision);
+        EXPECT_EQ(inferred.revision, OusterRevision::Gen1);
+        EXPECT_DOUBLE_EQ(inferred.minimum_range_m, 0.8);
+        EXPECT_DOUBLE_EQ(inferred.range_resolution_m, 0.003);
+        EXPECT_EQ(inferred.max_returns, 1);
+    }
+    request.product_part_number = "840-000000-02";
+    EXPECT_TRUE(resolveOusterProductProfile(request).fallback_revision);
+    request.product_part_number = "840-101855-02";
+    request.hardware_revision = "rev06";
+    const auto overridden = resolveOusterProductProfile(request);
+    EXPECT_EQ(overridden.revision, OusterRevision::Rev06);
+    EXPECT_FALSE(overridden.revision_inferred);
+}
+
 TEST(OusterProductProfile, InfersRevisionFromPartNumbersAndFirmware)
 {
     OusterProductProfileRequest old_part_number;
