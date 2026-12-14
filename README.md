@@ -182,6 +182,16 @@ cannot represent exactly. In particular, RNG15 values must be no greater than
 262,136 mm and aligned to 8 mm, preventing the SDK writer from silently masking
 an excessive range into a plausible near hit.
 
+For modern IMU packets, `OusterImuPacketPipeline` assigns one sample to the
+last lidar column in each group. For example, 64 samples over 2,048 columns
+use measurement IDs 31, 63, …, 2,047. To align frame zero with a lidar sweep
+starting at `start_ns`, call
+`setFirstSampleTimestamp(start_ns + contract().sample_period.count())`
+before the first `ingest()` and again after each `reset()`. Otherwise the
+first state defines sample zero. A late start or skipped sample preserves
+the original frame numbering and drops any partial packet. Legacy packets
+carry a single sample at 100 Hz.
+
 The packet-pacing policy computes absolute delivery deadlines from an injected
 monotonic clock. It follows 80% of the observed producer cadence, falls back to
 the nominal period after startup/pause/reset, and shifts deadlines after resume

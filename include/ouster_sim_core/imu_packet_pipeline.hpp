@@ -55,6 +55,10 @@ public:
     OusterImuPacketPipeline(const OusterImuPacketPipeline &) = delete;
     OusterImuPacketPipeline & operator=(const OusterImuPacketPipeline &) = delete;
 
+    /// Anchor sample zero before the first ingest of an epoch. A sensor
+    /// that joins late keeps the sample IDs of the original time grid.
+    /// Without an explicit anchor, the first state is sample zero.
+    void setFirstSampleTimestamp(std::int64_t timestamp_ns);
     std::vector<EncodedOusterImuPacket> ingest(const OusterImuState & state);
     void reset(std::uint64_t new_epoch);
 

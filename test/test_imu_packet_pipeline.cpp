@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <memory>
 #include <string>
 
@@ -181,7 +182,7 @@ TEST(OusterImuPacketPipeline, ModernPacketCarriesNativeHeaderSamplesAndCrc)
             timestamps(sample),
             static_cast<std::uint64_t>(start) +
                 sample * contract.sample_period.count());
-        EXPECT_EQ(measurement_ids(sample), sample * 16u);
+        EXPECT_EQ(measurement_ids(sample), (sample + 1) * 16u - 1);
         EXPECT_EQ(statuses(sample), 1u);
         for (int axis = 0; axis < 3; ++axis) {
             EXPECT_NEAR(
@@ -194,6 +195,49 @@ TEST(OusterImuPacketPipeline, ModernPacketCarriesNativeHeaderSamplesAndCrc)
                 1.0e-6);
         }
     }
+}
+
+TEST(OusterImuPacketPipeline, LateStateAndJumpResumeAtWholePacketBoundaries)
+{
+    const auto metadata = OusterMetadata::fromJson(modernMetadataJson());
+    OusterImuPacketPipeline pipeline(metadata, 100ms, 7, 1, 8);
+    const auto period = pipeline.contract().sample_period.count();
+    pipeline.setFirstSampleTimestamp(period);
+    // The first observed state is between samples 60 and 61. Discard
+    // their partial packet and start on sample 64 of the original grid.
+    EXPECT_TRUE(pipeline.ingest(OusterImuState{61 * period + 1}).empty());
+    EXPECT_THROW(pipeline.setFirstSampleTimestamp(period), std::logic_error);
+    EXPECT_TRUE(pipeline.ingest(OusterImuState{64 * period}).empty());
+    const auto ready = pipeline.ingest(OusterImuState{72 * period});
+    ASSERT_EQ(ready.size(), 1u);
+    const auto packet = decode(metadata, ready.front());
+    EXPECT_EQ(packet.frame_id(), metadata.packetFrameId(1));
+    EXPECT_EQ(packet.measurement_id()(0), 15u);
+    EXPECT_EQ(packet.timestamp()(0), static_cast<uint64_t>(65 * period));
+
+    // After another jump the eight retained deadlines straddle a frame
+    // boundary. A single IMU packet must never contain both frame IDs.
+    EXPECT_TRUE(pipeline.ingest(OusterImuState{132 * period}).empty());
+    const auto resumed = pipeline.ingest(OusterImuState{136 * period});
+    ASSERT_EQ(resumed.size(), 1u);
+    const auto next = decode(metadata, resumed.front());
+    EXPECT_EQ(next.frame_id(), metadata.packetFrameId(2));
+    EXPECT_EQ(next.measurement_id()(0), 15u);
+    EXPECT_EQ(next.timestamp()(0), static_cast<uint64_t>(129 * period));
+}
+
+TEST(OusterImuPacketPipeline, InvalidOrOverflowingAnchorLeavesPipelineUsable)
+{
+    const auto metadata = OusterMetadata::fromJson(modernMetadataJson());
+    OusterImuPacketPipeline pipeline(metadata, 100ms, 7, 1);
+    EXPECT_THROW(pipeline.setFirstSampleTimestamp(-1), std::invalid_argument);
+    const auto maximum = std::numeric_limits<std::int64_t>::max();
+    pipeline.setFirstSampleTimestamp(maximum - 1);
+    EXPECT_THROW(pipeline.ingest(OusterImuState{maximum}), std::overflow_error);
+    pipeline.setFirstSampleTimestamp(0);
+    EXPECT_TRUE(pipeline.ingest(OusterImuState{0}).empty());
+    EXPECT_EQ(pipeline.ingest(OusterImuState{
+        7 * pipeline.contract().sample_period.count()}).size(), 1u);
 }
 
 TEST(OusterImuPacketPipeline, UnencodablePacketIsDroppedWithoutStallingTheStream)

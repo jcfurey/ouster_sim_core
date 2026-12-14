@@ -197,8 +197,11 @@ struct OusterImuPacketPipeline::Impl {
                 static_cast<int>(index), packet);
             const std::uint64_t frame_sample = sample.index % samples_per_frame;
             writer.set_col_timestamp(measurement, sample.timestamp_ns);
+            // The IMU samples on the last lidar column of each stride.
+            // For example, a 2048-column sweep with 64 samples uses
+            // measurement IDs 31, 63, ..., 2047.
             writer.set_col_measurement_id(measurement, checkedU16(
-                frame_sample * measurement_stride, "IMU measurement ID"));
+                (frame_sample + 1) * measurement_stride - 1, "IMU measurement ID"));
             writer.set_col_status(measurement, 1u);
             writer.set_imu_la_x(measurement, checkedFloat(
                 sample.acceleration[0], "IMU acceleration"));
@@ -274,6 +277,17 @@ OusterImuPacketPipeline::OusterImuPacketPipeline(
 OusterImuPacketPipeline & OusterImuPacketPipeline::operator=(
     OusterImuPacketPipeline &&) noexcept = default;
 
+void OusterImuPacketPipeline::setFirstSampleTimestamp(std::int64_t timestamp_ns)
+{
+    if (timestamp_ns < 0) {
+        throw std::invalid_argument("IMU sample timestamp must not be negative");
+    }
+    if (impl_->previous) {
+        throw std::logic_error("cannot change the IMU grid during an epoch");
+    }
+    impl_->next_sample_timestamp_ns = timestamp_ns;
+}
+
 std::vector<EncodedOusterImuPacket> OusterImuPacketPipeline::ingest(
     const OusterImuState & state)
 {
@@ -282,12 +296,26 @@ std::vector<EncodedOusterImuPacket> OusterImuPacketPipeline::ingest(
         throw std::invalid_argument(
             "IMU state timestamp moved backwards without an epoch reset");
     }
+    const auto period = impl_->contract_value.sample_period.count();
     if (!impl_->previous) {
+        if (!impl_->next_sample_timestamp_ns) {
+            impl_->next_sample_timestamp_ns = state.timestamp_ns;
+        } else if (*impl_->next_sample_timestamp_ns < state.timestamp_ns) {
+            // No earlier kinematics are available. Join at the first
+            // deadline at or after this state, preserving the sample index.
+            const auto delta = state.timestamp_ns - *impl_->next_sample_timestamp_ns;
+            const auto skipped = delta / period + (delta % period != 0);
+            const auto available = std::numeric_limits<std::int64_t>::max() -
+                *impl_->next_sample_timestamp_ns;
+            if (skipped > available / period) {
+                throw std::overflow_error("IMU sample timestamp would wrap");
+            }
+            impl_->next_sample_index = static_cast<std::uint64_t>(skipped);
+            *impl_->next_sample_timestamp_ns += skipped * period;
+        }
         impl_->previous = state;
-        impl_->next_sample_timestamp_ns = state.timestamp_ns;
     }
 
-    const auto period = impl_->contract_value.sample_period.count();
     if (*impl_->next_sample_timestamp_ns <= state.timestamp_ns) {
         const std::uint64_t due = static_cast<std::uint64_t>(
             (state.timestamp_ns - *impl_->next_sample_timestamp_ns) / period) +
@@ -310,8 +338,14 @@ std::vector<EncodedOusterImuPacket> OusterImuPacketPipeline::ingest(
 
     std::vector<EncodedOusterImuPacket> output;
     while (*impl_->next_sample_timestamp_ns <= state.timestamp_ns) {
-        impl_->pending_samples.push_back(impl_->interpolate(
-            state, *impl_->next_sample_timestamp_ns));
+        // A jump can land in the middle of a packet. Discard its tail so
+        // the next packet starts on its assigned boundary and never carries
+        // samples from two revolutions under one frame ID.
+        const auto sample = impl_->interpolate(state, *impl_->next_sample_timestamp_ns);
+        if (!impl_->pending_samples.empty() ||
+            sample.index % impl_->contract_value.measurements_per_packet == 0) {
+            impl_->pending_samples.push_back(sample);
+        }
         if (*impl_->next_sample_timestamp_ns >
             std::numeric_limits<std::int64_t>::max() - period) {
             throw std::overflow_error("IMU sample timestamp would wrap");
