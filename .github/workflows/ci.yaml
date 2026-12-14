@@ -10,12 +10,17 @@ permissions:
 
 jobs:
   test:
-    name: Build + test (${{ matrix.name }})
+    name: Build + test (${{ matrix.variant.name }}, SDK ${{ matrix.sdk.version }})
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        include:
+        sdk:
+          - version: '1.0.1'
+            ref: 31b497438530ce37a6d9e33f7b6b4c705e2310b4
+          - version: '0.16.2'
+            ref: 358c256d93592b9002d26315873269a2d4523c5d
+        variant:
           - name: Release
             build_type: Release
             cxx_flags: ""
@@ -30,8 +35,8 @@ jobs:
               -fno-sanitize-recover=undefined -fno-omit-frame-pointer
             linker_flags: -fsanitize=address,undefined
     env:
-      # The provider revision the AGX and Gazebo parents pin (v0.16.2+7).
-      OUSTER_SDK_REF: 358c256d93592b9002d26315873269a2d4523c5d
+      OUSTER_SDK_REF: ${{ matrix.sdk.ref }}
+      OUSTER_SDK_VERSION: ${{ matrix.sdk.version }}
     steps:
       - uses: actions/checkout@v4
 
@@ -51,13 +56,15 @@ jobs:
             https://github.com/ouster-lidar/ouster-sdk.git
           git -C ouster-sdk fetch -q --depth 1 origin "${OUSTER_SDK_REF}"
           git -C ouster-sdk checkout -q FETCH_HEAD
+          grep -Fx "__cpp_version__ = '${OUSTER_SDK_VERSION}'" ouster-sdk/VERSION
+          test -d ouster-sdk/tests/pcaps
 
       - name: Configure
         run: |
           cmake -S test/standalone -B build -G Ninja \
-            -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} \
-            -DCMAKE_CXX_FLAGS="${{ matrix.cxx_flags }}" \
-            -DCMAKE_EXE_LINKER_FLAGS="${{ matrix.linker_flags }}" \
+            -DCMAKE_BUILD_TYPE=${{ matrix.variant.build_type }} \
+            -DCMAKE_CXX_FLAGS="${{ matrix.variant.cxx_flags }}" \
+            -DCMAKE_EXE_LINKER_FLAGS="${{ matrix.variant.linker_flags }}" \
             -DOUSTER_SDK_SOURCE_DIR="${PWD}/ouster-sdk" \
             -DOUSTER_SIM_CORE_SDK_TEST_DATA_DIR="${PWD}/ouster-sdk/tests"
 
@@ -66,11 +73,9 @@ jobs:
 
       - name: Test
         run: |
-          ctest --test-dir build/core --output-on-failure \
+          ctest --test-dir build/core --output-on-failure --no-tests=error \
             --output-junit "${PWD}/ctest-results.xml"
-          # Guard against a configuration that silently discovers no tests.
-          test "$(ctest --test-dir build/core -N | sed -n 's/^Total Tests: //p')" -gt 0
 
       - name: Encoder throughput (informational)
-        if: matrix.build_type == 'Release'
+        if: matrix.variant.build_type == 'Release'
         run: build/core/ouster_sim_core_bench_packet_encoder

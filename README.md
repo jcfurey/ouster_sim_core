@@ -93,11 +93,17 @@ ctest --test-dir build/core --output-on-failure
 build/core/ouster_sim_core_bench_packet_encoder
 ```
 
-CI (`.github/workflows/ci.yaml`) runs this in Release and under
-AddressSanitizer/UndefinedBehaviorSanitizer against Ouster SDK v0.16.2 commit
-`358c256d93592b9002d26315873269a2d4523c5d`, the provider the AGX and Gazebo
-parents pin. UBSan's alignment check is disabled because the SDK's packet
-field accessors intentionally perform unaligned 64-bit loads.
+[CI](.github/workflows/ci.yaml) builds both SDK APIs in Release and with
+AddressSanitizer and UndefinedBehaviorSanitizer. Each job uses the physical
+sensor captures from its own SDK checkout.
+
+| Ouster SDK | Source revision | API |
+| --- | --- | --- |
+| 1.0.1 | `31b497438530ce37a6d9e33f7b6b4c705e2310b4` | PacketFormat, LidarFrame and FrameBatcher |
+| 0.16.2 | `358c256d93592b9002d26315873269a2d4523c5d` | PacketWriter, LidarScan and ScanBatcher |
+
+UBSan's alignment check is disabled because the SDK's packet field
+accessors intentionally perform unaligned 64-bit loads.
 
 ## Data contract
 
